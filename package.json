@@ -1,0 +1,72 @@
+{
+  "name": "wavesight",
+  "productName": "WaveSight",
+  "version": "0.1.0",
+  "description": "See what your WiFi sees: live signal, bottleneck check, WiFi radar, 3D room signal maps, speed tests, channel interference and 4G tower stats for Windows.",
+  "author": "skywalker20006",
+  "license": "MIT",
+  "private": true,
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "node scripts/dev.cjs",
+    "build": "vite build",
+    "start": "vite build && node scripts/run.cjs",
+    "preview:web": "vite",
+    "typecheck": "tsc --noEmit",
+    "probe": "node scripts/probe.cjs",
+    "icon": "electron scripts/make-icon.cjs",
+    "dist": "vite build && electron-builder --win --x64"
+  },
+  "devDependencies": {
+    "@fontsource-variable/schibsted-grotesk": "^5.3.1",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/three": "^0.187.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  },
+  "build": {
+    "appId": "io.github.wavesight.app",
+    "productName": "WaveSight",
+    "copyright": "Copyright © 2026 WaveSight contributors",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist/**",
+      "electron/**",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "electron/lib/wlan.ps1"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "WaveSight",
+      "artifactName": "WaveSight-Setup-${version}.exe",
+      "license": "LICENSE"
+    }
+  }
+}
