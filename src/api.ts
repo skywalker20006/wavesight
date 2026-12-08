@@ -123,6 +123,7 @@ function createMockApi(): WaveSightApi {
           // demo switch: localStorage ws.demo.router = 'none' simulates a fibre/cable router
           router: noRouter() ? null : router(),
           routerState: noRouter() ? 'unsupported' : 'hilink',
+          home: { source: noRouter() ? 'upnp' : 'hilink', downRate: rnd(2e3, 4e5), upRate: rnd(5e2, 3e4) },
           networks: networks.map((n) => ({ ...n })),
           networksError: null,
           devices: [

@@ -14,6 +14,7 @@ export function Overview({ go }: { go: (p: PageId) => void }) {
   const wifi = live?.wifi;
   const g = wifiGrade(wifi?.rssi);
   const r = live?.router;
+  const home = live?.home ?? null;
   const lastTest = app?.speedHistory[app.speedHistory.length - 1];
 
   return (
@@ -77,17 +78,17 @@ export function Overview({ go }: { go: (p: PageId) => void }) {
           />
         </Card>
 
-        <Card className="span-6" title="Throughput" icon="arrowDown" help="throughput" extra={<span className="muted small">this laptop{r ? ' + whole router' : ''}</span>}>
+        <Card className="span-6" title="Throughput" icon="arrowDown" help="throughput" extra={<span className="muted small">this laptop{home ? ' + whole home' : ''}</span>}>
           <div className="stat-row">
             <Stat label="Laptop ↓" value={fmtRate(live?.rxBps)} color="var(--c1)" />
             <Stat label="Laptop ↑" value={fmtRate(live?.txBps)} color="var(--c2)" />
-            {r && <Stat label="Whole home ↓" value={fmtRate(r.downRate)} color="var(--c4)" />}
+            {home && <Stat label="Whole home ↓" value={fmtRate(home.downRate)} color="var(--c4)" />}
           </div>
           <LineChart
             series={[
               { label: 'Download', color: 'var(--c1)', values: hist.map((h) => (h.rx * 8) / 1e6), fill: true },
               { label: 'Upload', color: 'var(--c2)', values: hist.map((h) => (h.tx * 8) / 1e6) },
-              ...(r ? [{ label: 'Whole home ↓', color: 'var(--c4)', values: hist.map((h) => (h.r4d != null ? (h.r4d * 8) / 1e6 : null)) }] : []),
+              ...(home ? [{ label: 'Whole home ↓', color: 'var(--c4)', values: hist.map((h) => (h.r4d != null ? (h.r4d * 8) / 1e6 : null)) }] : []),
             ]}
             format={(v) => (v >= 10 ? v.toFixed(0) : v.toFixed(1))}
           />

@@ -54,8 +54,8 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         rssi: s.wifi?.rssi ?? null,
         rsrp: s.router?.rsrp ?? null,
         sinr: s.router?.sinr ?? null,
-        r4d: s.router ? s.router.downRate : null,
-        r4u: s.router ? s.router.upRate : null,
+        r4d: s.home ? s.home.downRate : null,
+        r4u: s.home ? s.home.upRate : null,
       };
       const next = histRef.current.length >= MAX_POINTS ? histRef.current.slice(1) : histRef.current.slice();
       next.push(p);

@@ -43,7 +43,7 @@ export const HELP = {
   throughput: {
     title: 'Throughput',
     body: [
-      'How much data is moving right now. “Laptop” is this computer only. “Whole home” is every device’s traffic going through the router (shown when your router supports it).',
+      'How much data is moving right now. “Laptop” is this computer only. “Whole home” is every device’s traffic going through the router, shown when your router shares it (most routers do, through a standard feature called UPnP).',
       'Mbps means megabits per second. Divide by 8 to get megabytes: 8 Mbps downloads about 1 MB every second.',
     ],
   },
@@ -249,7 +249,7 @@ export const HELP = {
   usage: {
     title: 'Data usage',
     body: [
-      'Household numbers come from your router and include every device in your home.',
+      'Whole-home numbers come from your router and include every device in your home. Most routers share them through UPnP; Huawei 4G routers through their own API.',
       'Laptop numbers are counted by WaveSight and only include this computer while the app is running.',
     ],
   },
@@ -261,8 +261,11 @@ export const HELP = {
     ],
   },
   householdDay: {
-    title: 'Household per day',
-    body: ['Daily totals for every device on your network, worked out from the router’s counters. New days fill in while WaveSight is running.'],
+    title: 'Whole home per day',
+    body: [
+      'Daily totals for every device on your network, worked out from the router’s traffic counters.',
+      'Huawei 4G routers keep their own totals. Other routers share a live counter through UPnP, a standard feature most home routers have, so WaveSight adds up the days itself while it’s open.',
+    ],
   },
   laptopDay: {
     title: 'This laptop per day',

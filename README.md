@@ -43,7 +43,7 @@ If your home internet comes from a Huawei 4G router (B310, B311, B315, B525, B53
 <img src="docs/screenshots/tower.png" alt="4G tower page with signal readings, charts and serving cell details" width="900" />
 
 ### Data usage
-Whole-home usage from the router with a monthly plan tracker and projection, plus this laptop's own daily usage.
+Whole-home usage for every device on your network, with a monthly plan tracker and projection, plus this laptop's own daily usage. Works with most home routers through UPnP, and with Huawei 4G routers directly.
 
 <img src="docs/screenshots/usage.png" alt="Data usage with monthly plan ring and daily charts" width="900" />
 
@@ -93,6 +93,7 @@ npm run preview:web   # UI only, in a browser, with demo data
 | WiFi readings | `electron/lib/wlan.ps1`, `wifi.cjs` | Reads the Windows Native WiFi API (`wlanapi.dll`) through a small long-running helper, so it works in any Windows language. Falls back to `netsh` if needed. |
 | Network checks | `electron/lib/net.cjs` | Gateway, ping, traffic counters and device discovery |
 | 4G router | `electron/lib/router.cjs` | Read-only client for Huawei HiLink routers |
+| Whole-home usage | `electron/lib/upnp.cjs` | Reads the standard UPnP traffic counters from most other routers |
 | Speed test | `electron/lib/speedtest.cjs` | Cloudflare speed endpoints with data and time limits |
 | Interface | `src/` | React + three.js. Pages in `src/pages`, radar and room simulation in `src/vision` |
 

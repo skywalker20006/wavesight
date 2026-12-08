@@ -22,6 +22,7 @@ const DEFAULTS = {
   usage: {}, // laptop bytes per day: { 'YYYY-MM-DD': { rx, tx } }
   routerDays: {}, // household bytes per day, from the router totals
   tower: null,
+  window: null, // last window bounds { x, y, width, height, maximized }
 };
 
 class Store {

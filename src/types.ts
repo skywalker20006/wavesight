@@ -59,6 +59,12 @@ export interface RouterInfo {
   monthClear: string;
 }
 
+export interface HomeTraffic {
+  source: 'hilink' | 'upnp';
+  downRate: number; // bytes/s
+  upRate: number;
+}
+
 export interface Device {
   ip: string;
   ips: string[];
@@ -82,6 +88,8 @@ export interface LiveSample {
   rxBps: number;
   txBps: number;
   router: RouterInfo | null;
+  /** whole-home traffic: Huawei API, or UPnP on most other routers */
+  home?: HomeTraffic | null;
   routerState: 'unknown' | 'hilink' | 'unsupported';
   networks: WifiNetwork[];
   networksError: string | null;

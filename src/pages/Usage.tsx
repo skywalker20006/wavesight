@@ -6,6 +6,7 @@ import { dayKey, fmtBytes, fmtRate } from '../lib/format';
 export function Usage() {
   const { live, app, updateSettings } = useLive();
   const r = live?.router;
+  const home = live?.home ?? null;
   const plan = app?.settings.planGB ?? 0;
 
   const days = Array.from({ length: 14 }, (_, i) => {
@@ -21,7 +22,17 @@ export function Usage() {
     return { label: d.label, a: u?.down ?? 0, b: u?.up ?? 0, highlight: d.label === 'today' };
   });
 
-  const month = r?.monthDown != null ? r.monthDown + (r.monthUp ?? 0) : null;
+  // This month: the Huawei router keeps its own monthly counter; with UPnP,
+  // WaveSight adds up the days it has tracked itself.
+  const monthPrefix = dayKey().slice(0, 8); // "YYYY-MM-"
+  const tracked = Object.entries(app?.routerDays ?? {}).filter(([k]) => k.startsWith(monthPrefix));
+  const trackedDown = tracked.reduce((a, [, d]) => a + (d.down || 0), 0);
+  const trackedUp = tracked.reduce((a, [, d]) => a + (d.up || 0), 0);
+  const fromRouter = r?.monthDown != null;
+  const monthDown = fromRouter ? r!.monthDown! : home ? trackedDown : null;
+  const monthUp = fromRouter ? r!.monthUp ?? 0 : home ? trackedUp : null;
+  const month = monthDown != null ? monthDown + (monthUp ?? 0) : null;
+  const firstTracked = tracked.map(([k]) => k).sort()[0];
   const now = new Date();
   const dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const dayFrac = now.getDate() - 1 + (now.getHours() * 60 + now.getMinutes()) / 1440;
@@ -34,7 +45,7 @@ export function Usage() {
       <header className="page-head">
         <div>
           <h1>Data usage <Help id="usage" /></h1>
-          <p className="muted">Household totals come straight from your router; laptop totals are tracked by WaveSight while it’s running.</p>
+          <p className="muted">Whole-home totals come from your router; laptop totals are tracked by WaveSight while it’s running.</p>
         </div>
       </header>
 
@@ -45,8 +56,8 @@ export function Usage() {
               <div className="plan-ring-row">
                 <PlanRing value={used} label={fmtBytes(month)} sub={plan ? `of ${plan} GB` : 'no plan set'} />
                 <div className="stack tight">
-                  <Stat label="Downloaded" value={fmtBytes(r?.monthDown)} color="var(--c1)" />
-                  <Stat label="Uploaded" value={fmtBytes(r?.monthUp)} color="var(--c2)" />
+                  <Stat label="Downloaded" value={fmtBytes(monthDown)} color="var(--c1)" />
+                  <Stat label="Uploaded" value={fmtBytes(monthUp)} color="var(--c2)" />
                   {projected != null && <Stat label="Projected month" value={fmtBytes(projected)} sub={plan && projected > planBytes ? 'over your plan' : 'at this rate'} color={plan && projected > planBytes ? 'var(--bad)' : undefined} />}
                 </div>
               </div>
@@ -60,16 +71,23 @@ export function Usage() {
                   onChange={(e) => updateSettings({ planGB: Math.max(0, parseFloat(e.target.value) || 0) })}
                 />
               </label>
-              {r?.monthClear && <p className="muted small">Router counter started {r.monthClear}.</p>}
+              {fromRouter && r?.monthClear && <p className="muted small">Router counter started {r.monthClear}.</p>}
+              {!fromRouter && (
+                <p className="muted small">
+                  Counted by WaveSight while it’s open{firstTracked ? `, since ${new Date(firstTracked).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}` : ''}. Data used while
+                  it’s closed isn’t included.
+                </p>
+              )}
             </>
           ) : (
-            <Empty icon="usage" title="Router data not available">
-              Whole-home totals come from Huawei 4G routers. On other routers, WaveSight still tracks this laptop’s usage below.
+            <Empty icon="usage" title="Your router doesn’t share whole-home totals">
+              WaveSight reads whole-home usage from routers with UPnP turned on (most home routers) or from Huawei 4G routers. Yours doesn’t offer either, but this
+              laptop’s usage is still tracked below.
             </Empty>
           )}
         </Card>
 
-        <Card className="span-7" title="Household per day" icon="usage" help="householdDay" extra={<span className="muted small">from router totals</span>}>
+        <Card className="span-7" title="Whole home per day" icon="usage" help="householdDay" extra={<span className="muted small">{home ? (home.source === 'upnp' ? 'via UPnP' : 'from router totals') : 'needs router support'}</span>}>
           <Bars items={routerDays} format={(v) => fmtBytes(v, 1)} colors={['var(--c1)', 'var(--c2)']} legend={['Download', 'Upload']} />
           {routerDays.every((d) => d.a === 0) && <p className="muted small">Fills in as days pass while WaveSight runs.</p>}
         </Card>
@@ -82,20 +100,20 @@ export function Usage() {
           <div className="stat-row wrap">
             <Stat label="Laptop ↓" value={fmtRate(live?.rxBps)} color="var(--c3)" />
             <Stat label="Laptop ↑" value={fmtRate(live?.txBps)} color="var(--c4)" />
-            {r && <Stat label="Household ↓" value={fmtRate(r.downRate)} color="var(--c1)" />}
-            {r && <Stat label="Household ↑" value={fmtRate(r.upRate)} color="var(--c2)" />}
+            {home && <Stat label="Whole home ↓" value={fmtRate(home.downRate)} color="var(--c1)" />}
+            {home && <Stat label="Whole home ↑" value={fmtRate(home.upRate)} color="var(--c2)" />}
           </div>
-          {r && (
+          {home && (
             <>
               <div className="divider" />
               <div className="kv-grid">
-                <div><span>This session</span><b>{fmtBytes(r.sessionDown + r.sessionUp)}</b></div>
-                <div><span>All time</span><b>{fmtBytes(r.totalDown + r.totalUp)}</b></div>
+                {r && <div><span>This session</span><b>{fmtBytes(r.sessionDown + r.sessionUp)}</b></div>}
+                {r && <div><span>All time</span><b>{fmtBytes(r.totalDown + r.totalUp)}</b></div>}
                 <div><span>Laptop today</span><b>{fmtBytes((live?.today.rx ?? 0) + (live?.today.tx ?? 0))}</b></div>
                 <div><span>Laptop share today</span><b>{shareToday(live?.today, app?.routerDays[dayKey()])}</b></div>
               </div>
-              <Meter value={Math.min(1, (r.downRate * 8) / 50e6)} level="good" />
-              <p className="muted small">Bar shows current household download vs. 50 Mbps.</p>
+              <Meter value={Math.min(1, (home.downRate * 8) / 50e6)} level="good" />
+              <p className="muted small">Bar shows current whole-home download vs. 50 Mbps.</p>
             </>
           )}
         </Card>

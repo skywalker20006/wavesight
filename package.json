@@ -1,7 +1,7 @@
 {
   "name": "wavesight",
   "productName": "WaveSight",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "See what your WiFi sees: live signal, bottleneck check, WiFi radar, 3D room signal maps, speed tests, channel interference and 4G tower stats for Windows.",
   "author": "skywalker20006",
   "license": "MIT",

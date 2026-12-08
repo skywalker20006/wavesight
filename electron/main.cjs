@@ -1,9 +1,10 @@
 'use strict';
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, screen } = require('electron');
 const path = require('path');
 const { getInterface, getNetworks, triggerScan } = require('./lib/wifi.cjs');
 const { getGateway, ping, getCounters, getDevices, sweepSubnet, isPrivateIPv4 } = require('./lib/net.cjs');
 const { HiLinkRouter } = require('./lib/router.cjs');
+const { UpnpGateway, counterDelta } = require('./lib/upnp.cjs');
 const { runSpeedTest, PROFILES } = require('./lib/speedtest.cjs');
 const { Store, dayKey } = require('./lib/store.cjs');
 
@@ -11,6 +12,9 @@ const DEV_URL = process.env.VITE_DEV_SERVER_URL;
 // WAVESIGHT_DEMO=1: run the UI on built-in fictional data (for screenshots); no real readings
 const DEMO = !!process.env.WAVESIGHT_DEMO;
 if (DEMO) app.setPath('userData', path.join(app.getPath('appData'), 'wavesight-demo')); // keep demo runs away from real data
+// dev/test aids: a throwaway profile, and a UPnP description URL to use instead of discovery
+if (process.env.WAVESIGHT_PROFILE) app.setPath('userData', path.join(app.getPath('appData'), 'wavesight-' + process.env.WAVESIGHT_PROFILE.replace(/[^a-z0-9-]/gi, '')));
+const UPNP_TEST_LOCATION = process.env.WAVESIGHT_UPNP_LOCATION || null;
 let win = null;
 let store = null;
 
@@ -30,6 +34,10 @@ const live = {
   lastScan: 0,
 };
 let router = null;
+// whole-home traffic from routers without the Huawei API, via UPnP
+let upnp = null;
+let upnpTriedAt = 0;
+let upnpPrev = null;
 let wifiReady = false;
 let prevCounters = null;
 let prevCountersAt = 0;
@@ -48,9 +56,13 @@ async function refreshGateway() {
     router = null;
     live.router = null;
     live.routerState = 'unknown';
+    live.home = null;
+    upnp = null;
+    upnpTriedAt = 0;
+    upnpPrev = null;
     if (gw) {
       const r = new HiLinkRouter(gw);
-      const ok = await r.detect();
+      const ok = UPNP_TEST_LOCATION ? false : await r.detect();
       if (live.gateway === gw) {
         router = ok ? r : null;
         live.routerState = ok ? 'hilink' : 'unsupported';
@@ -71,6 +83,11 @@ function trackRouterDay(r) {
   if (!r || !r.totalDown) return;
   const k = dayKey();
   let d = store.data.routerDays[k];
+  if (d && d.startDown === undefined) {
+    // today was counted via UPnP so far: carry on from that total
+    d.startDown = r.totalDown - (d.down || 0);
+    d.startUp = r.totalUp - (d.up || 0);
+  }
   if (!d || r.totalDown < d.startDown || r.totalUp < d.startUp) {
     d = store.data.routerDays[k] = { startDown: r.totalDown, startUp: r.totalUp, down: 0, up: 0 };
   }
@@ -127,6 +144,7 @@ async function fastTick() {
     rxBps: live.rxBps,
     txBps: live.txBps,
     router: live.router,
+    home: live.home,
     routerState: live.routerState,
     networks: live.networks,
     networksError: live.networksError,
@@ -138,13 +156,67 @@ async function fastTick() {
 }
 
 async function routerTick() {
-  if (!router) return;
-  try {
-    live.router = await router.poll();
-    trackRouterDay(live.router);
-  } catch {
-    live.router = null;
+  if (router) {
+    try {
+      live.router = await router.poll();
+      trackRouterDay(live.router);
+      live.home = { source: 'hilink', downRate: live.router.downRate, upRate: live.router.upRate };
+    } catch {
+      live.router = null;
+      live.home = null;
+    }
+    return;
   }
+  live.router = null;
+  if (live.routerState !== 'unsupported' || !live.gateway) {
+    live.home = null;
+    return;
+  }
+  await upnpTick();
+}
+
+/** Whole-home traffic for any router with UPnP: rates now, plus daily totals while running. */
+async function upnpTick() {
+  if (!upnp) {
+    if (Date.now() - upnpTriedAt < 5 * 60 * 1000) return; // look again every 5 minutes
+    upnpTriedAt = Date.now();
+    const g = new UpnpGateway(live.gateway, live.localIp);
+    if (!(await g.discover(UPNP_TEST_LOCATION || undefined))) {
+      live.home = null;
+      return;
+    }
+    upnp = g;
+    upnpPrev = null;
+  }
+  try {
+    const c = await upnp.counters();
+    const now = Date.now();
+    if (upnpPrev) {
+      const dt = (now - upnpPrev.t) / 1000;
+      const drx = counterDelta(upnpPrev.rx, c.rx);
+      const dtx = counterDelta(upnpPrev.tx, c.tx);
+      if (dt > 0 && drx < 2e9 && dtx < 2e9) {
+        live.home = { source: 'upnp', downRate: drx / dt, upRate: dtx / dt };
+        addRouterDay(drx, dtx);
+      }
+    }
+    upnpPrev = { ...c, t: now };
+  } catch {
+    upnp = null; // router stopped answering: rediscover later
+    live.home = null;
+  }
+}
+
+function addRouterDay(down, up) {
+  const k = dayKey();
+  const d = store.data.routerDays[k] || (store.data.routerDays[k] = { down: 0, up: 0 });
+  d.down = (d.down || 0) + down;
+  d.up = (d.up || 0) + up;
+  if (d.startDown !== undefined) {
+    d.startDown -= down; // keep a Huawei-style entry consistent if the source switches
+    d.startUp -= up;
+  }
+  store.save();
 }
 
 async function networksTick(forceScan = false) {
@@ -335,12 +407,47 @@ ipcMain.handle('open:external', (_e, url) => {
 });
 
 // ---------------------------------------------------------------- window
+const MIN_W = 1100;
+const MIN_H = 720;
+
+/** Last window size/position, if it still fits on a connected screen. */
+function savedBounds() {
+  const b = store.data.window;
+  if (!b || !Number.isFinite(b.width) || !Number.isFinite(b.height)) return null;
+  const size = { width: Math.max(MIN_W, Math.round(b.width)), height: Math.max(MIN_H, Math.round(b.height)), maximized: !!b.maximized };
+  if (!Number.isFinite(b.x) || !Number.isFinite(b.y)) return size;
+  // keep the position only if the title bar is reachable on some display
+  const onScreen = screen.getAllDisplays().some(({ workArea: a }) =>
+    b.x + size.width > a.x + 80 && b.x < a.x + a.width - 80 && b.y >= a.y - 10 && b.y < a.y + a.height - 40);
+  return onScreen ? { ...size, x: Math.round(b.x), y: Math.round(b.y) } : size;
+}
+
+let restoringBounds = true; // ignore the resize events our own restore causes
+
+function rememberBounds() {
+  if (!win || win.isDestroyed() || DEMO || restoringBounds) return;
+  const prev = store.data.window || {};
+  const b = win.getNormalBounds(); // the restored size, even while maximised or minimised
+  // display scaling rounds sizes by a pixel or two; don't let that creep into the saved size
+  const same = (k) => Number.isFinite(prev[k]) && Math.abs(prev[k] - b[k]) <= 3;
+  const next = {
+    x: same('x') ? prev.x : b.x,
+    y: same('y') ? prev.y : b.y,
+    width: same('width') ? prev.width : b.width,
+    height: same('height') ? prev.height : b.height,
+    maximized: win.isMinimized() ? !!prev.maximized : win.isMaximized(),
+  };
+  store.data.window = next;
+  store.save();
+}
+
 function createWindow() {
+  const saved = DEMO ? null : savedBounds();
   win = new BrowserWindow({
     width: 1400,
     height: 900,
-    minWidth: 1100,
-    minHeight: 720,
+    minWidth: MIN_W,
+    minHeight: MIN_H,
     backgroundColor: '#1a1a2e',
     title: 'WaveSight',
     titleBarStyle: 'hidden',
@@ -353,7 +460,31 @@ function createWindow() {
       sandbox: true,
     },
   });
-  win.once('ready-to-show', () => win.show());
+  // apply the saved size with setBounds, the mirror of getNormalBounds (the constructor
+  // measures slightly differently on Windows, which would grow the window every launch)
+  if (saved) {
+    const b = win.getBounds();
+    win.setBounds({ width: saved.width, height: saved.height, x: saved.x ?? Math.round(b.x + (b.width - saved.width) / 2), y: saved.y ?? Math.round(b.y + (b.height - saved.height) / 2) });
+  }
+  win.once('ready-to-show', () => {
+    if (saved && saved.maximized) win.maximize();
+    win.show();
+    setTimeout(() => (restoringBounds = false), 800);
+  });
+  let boundsTimer = null;
+  const rememberSoon = () => {
+    clearTimeout(boundsTimer);
+    boundsTimer = setTimeout(rememberBounds, 400);
+  };
+  win.on('resize', rememberSoon);
+  win.on('move', rememberSoon);
+  win.on('maximize', rememberBounds);
+  win.on('unmaximize', rememberBounds);
+  win.on('close', () => {
+    clearTimeout(boundsTimer);
+    rememberBounds();
+    store.flush();
+  });
   // surface renderer warnings/errors in the terminal
   win.webContents.on('console-message', (e) => {
     if (e.level === 'warning' || e.level === 'error') console.log(`[renderer:${e.level}] ${e.message}`);
